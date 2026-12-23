@@ -4,7 +4,7 @@
 #include <ctype.h>
 #include <stdint.h>
 
-/*Core thing to understand: signed char and unsigned char variables both store the same bytes of data.
+/*Core thing for me to understand: signed char and unsigned char variables both store the same bytes of data.
 Say we have:
     int num = 200;
     char SIGNED_char = (char) num; (Stores the binary version of 200, 11001000)
@@ -12,12 +12,37 @@ Say we have:
 The difference is how they are interpreted. Signed chars consider the last bit the sign of the binary, as either positive or negative.
     printf("%d", SIGNED_char) = -56 (char goes from -128 to 127)
     printf("%d", UNSIGNED_char) = 200 (unsigned char goes from 0 to 255)
-
 */ 
+
+typedef struct Node { //Huffman node 
+    unsigned char byte; //Used only on leaf nodes
+    uint64_t frequency; //Either the frequency of a byte, or the sum of the frequency of two bytes
+    struct Node *left; //0
+    struct Node *right; //1
+} Node;
+
+//The MinHeap struct, used to build the Huffman Tree
+//The value from every node in the i position is >= the value of its parent
+//And vice-versa: The value from every node in the i position is <= the value of its children
+typedef struct {
+    Node **items; //Array of the pointers to the allocated nodes
+    size_t size; //The number of nodes
+    size_t capacity; //Will be 256, since that's the number of total bytes that can exist in an file
+} MinHeap;
+/* For any node sitting in an i index:
+It's parent node is (i-1)/2, except if i = 0
+It's left child is 2 * i + 1
+It's right child is  2 * i + 2*/
+
+
 char *read_line(); //read user input (not the files)
-void check_mem_error(char *array);
+void check_mem_error(void *ptr);
 char *clean_path(char *path); //For when user drags and drops paths into the CLI. Windows wraps them in double quotes, and Linux wraps then in single quotes while adding a space in the end.
 void handle_compress();
+Node *create_node(unsigned char byte, uint64_t freq, Node *left, Node *right);
+void heap_push(MinHeap *heap, Node *node);
+Node *heap_pop(MinHeap *heap);
+
 
 int main(){
     printf("===========---HYPER COMPRESSOR---===========\n");
@@ -61,8 +86,8 @@ int main(){
     return 0;
 }
 
-void check_mem_error(char *array) {
-    if (array == NULL) {
+void check_mem_error(void *ptr) { //making the parameter a void allows the function to check any type. *chars, pointers, everything
+    if (ptr == NULL) {
         printf("MEMORY ERROR");
         exit(1);
     }
@@ -107,7 +132,7 @@ char *clean_path(char *path) {
     //new_path being the same size of path is for when the user types a 100% valid path, that doesn't need trimming
     if (new_path == NULL) {
         printf("Failed to allocate memory.\n");
-        return;
+        return NULL;
     }
     for (size_t i = 0; i <= size; i++) {
         //strcomp() can't be used for chars, only strings
@@ -162,4 +187,35 @@ void handle_compress(){
     }
     fclose(file);
     free(path);
+}
+
+Node *create_node(unsigned char byte, uint64_t freq, Node *left, Node *right){
+    Node *node = malloc(sizeof(Node));
+    check_mem_error(node);
+    node->byte = byte;
+    node->frequency = freq;
+    node->left = left;  
+    node->right = right;
+    return node;
+    /*We can't create a node with "Node node" and proceed to do "node.byte = byte; node.frequency = freq..." and "return &node"
+    because the node would live on the Stack, and would be erased the moment the function finished.
+    A dataless pointer would be returned.*/
+}
+
+void heap_push(MinHeap *heap, Node *node) {
+    heap->items[heap->size] = node; //Puts the node in the last spot in the MinHeap;
+    heap->size++;
+    size_t i = heap->size - 1; //The position of the pushed node in the array
+    while (i > 0 && heap->items[i]->frequency < heap->items[(i-1)/2]->frequency) { //Will loop while the node is not the root and
+        //while its frequency is smaller than its parent node, which is something that can't happen in a MinHeap.
+        //Also, we dont need to check if the node is <= than it's parent, since the 'equals to' part is something that is allowed in a MinHeap
+        Node *temp = heap->items[i];
+        heap->items[i] = heap->items[(i-1)/2];
+        heap->items[(i-1)/2] = temp;
+        i = (i-1)/2;
+        //freeing temp would be a mistake, it's just serving as a container to store heap->items[i]'s address
+        //calling free() on it would drop a nuclear warhead on the actual heap->items[i], since temp carries its actual address
+        //I should only call free() on something that was malloc'd and I won't use anymore, before its address gets lost and I cause a memory leak.
+    }
+    //This also makes sure that if i == 0, nothing happens, we just added a node to a empty heap.
 }
